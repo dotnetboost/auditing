@@ -16,6 +16,10 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   NUGET_FEED: https://api.nuget.org/v3/index.json
+  # Line coverage, merged over both TFMs, of the four suites the test job runs. Measured at 91.2%
+  # when the gate was added (82.6% branch), so this leaves room for honest churn and still fails
+  # on a real slide. See docs/testing.md, "Coverage".
+  COVERAGE_THRESHOLD: 85
 
 jobs:
   build-and-unit-test:
@@ -83,6 +87,173 @@ jobs:
         with:
           name: unit-test-results
           path: ./test-results
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────
+  coverage-gate:
+    name: Coverage Gate
+    runs-on: ubuntu-latest
+    needs: build-and-unit-test
+    timeout-minutes: 10
+
+    steps:
+      # The coverage files record source paths, so the checkout is what lets the HTML report show
+      # the lines rather than only the percentages.
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: unit-test-results
+          path: ./test-results
+
+      # Every project multi-targets, so the artifact holds two coverage files per suite describing
+      # the same source: summing them would double-count, and taking one TFM alone misses what
+      # only the other compiles. ReportGenerator's merge is the honest number, and Cobertura is in
+      # the list so the gate below has that single merged report to read.
+      #
+      # Two things are filtered out because they are not this library's code. TestSupport ships
+      # nothing and is exercised by every suite, so it sits near 100% and props the total up.
+      # obj/ holds source-generator output (the LoggerMessage partials), which nobody writes.
+      - name: Generate coverage report
+        uses: danielpalme/ReportGenerator-GitHub-Action@5f3701a41d14548c9b8e575a5c235230e515cbc0 # 5 (v5.6.0)
+        with:
+          reports: './test-results/**/coverage.cobertura.xml'
+          targetdir: './coverage-html'
+          reporttypes: 'HtmlInline;MarkdownSummaryGithub;Cobertura'
+          assemblyfilters: '-DotNetBoost.Auditing.TestSupport'
+          filefilters: '-**/obj/**'
+          tag: ${{ github.run_number }}
+
+      - name: Publish coverage summary
+        if: always()
+        run: |
+          [ -f "./coverage-html/SummaryGithub.md" ] && cat ./coverage-html/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      # Uploaded before the gate runs, and on failure too: a build that fails on coverage is
+      # exactly when someone wants the line-by-line report.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-html
+          path: ./coverage-html/
+          retention-days: 7
+
+      # The gate itself is a script rather than an action input. The ReportGenerator action has
+      # no threshold input, and a `minimumCoverage:` handed to it is logged as an unexpected input
+      # and ignored, so a job written that way passes whatever the coverage is (Settings' and
+      # MultiLingual's gates both did). Line coverage only; branch coverage is printed so it stays
+      # visible, and gating on it is a deliberate later step.
+      - name: Enforce coverage threshold
+        run: |
+          set -euo pipefail
+
+          REPORT=./coverage-html/Cobertura.xml
+          if [[ ! -f "${REPORT}" ]]; then
+            echo "::error::No merged Cobertura report at ${REPORT} — coverage cannot be verified"
+            exit 1
+          fi
+
+          python3 - "${REPORT}" "${COVERAGE_THRESHOLD}" <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          report, threshold = sys.argv[1], float(sys.argv[2])
+          root = ET.parse(report).getroot()
+
+          # A missing or malformed rate aborts rather than reading as 0 or as "fine": passing
+          # silently is the failure this step exists to rule out.
+          try:
+              line = float(root.get("line-rate")) * 100
+              branch = float(root.get("branch-rate")) * 100
+          except (TypeError, ValueError) as exc:
+              print(f"::error::Cannot read line-rate/branch-rate from {report}: {exc}")
+              sys.exit(1)
+
+          print(f"Line coverage:   {line:.2f}%  (threshold {threshold:.0f}%)")
+          print(f"Branch coverage: {branch:.2f}%  (reported, not gated)")
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as handle:
+                  handle.write("\n| Metric | Coverage | Threshold |\n|---|---|---|\n")
+                  handle.write(f"| Line | {line:.2f}% | {threshold:.0f}% |\n")
+                  handle.write(f"| Branch | {branch:.2f}% | not gated |\n")
+
+          if line < threshold:
+              print(f"::error::Line coverage {line:.2f}% is below the {threshold:.0f}% threshold")
+              sys.exit(1)
+
+          print(f"Line coverage {line:.2f}% meets the {threshold:.0f}% threshold")
+          PY
+
+  # ───────────────────────────────────────────────────────────────────────
+  # CodeQL's default suite, which is the security-focused one: no `queries:` is set, and there is
+  # no pack named `security` to ask for (naming a non-existent suite fails init outright). The
+  # security-and-quality suite is left off on purpose, as in Settings: its quality half posts
+  # findings as PR review comments, which mostly flag deliberate code, while warnings-as-errors
+  # with latest-recommended analysis already enforce more than its quality rules do.
+  #
+  # C# only. The dashboard ships nothing in the NuGet packages and its own job lints and
+  # type-checks it.
+  code-quality:
+    name: Code Quality & Security
+    runs-on: ubuntu-latest
+    needs: build-and-unit-test
+    timeout-minutes: 20
+    # Setting `permissions` replaces the defaults rather than adding to them: security-events is
+    # what uploads the CodeQL results, and the other two are the read access it would otherwise
+    # drop.
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - uses: github/codeql-action/init@v4
+        with: { languages: csharp }
+
+      - run: dotnet restore
+      - run: dotnet build --configuration Release --no-restore
+
+      - uses: github/codeql-action/analyze@v4
+        with: { category: /language:csharp }
+
+      # NuGet audit already fails the restore on a known vulnerability (warnings are errors), so
+      # this is the report rather than the gate: it lists transitive packages with their advisories
+      # as an artifact, and the step below stops a critical one even if audit settings change.
+      - name: Audit NuGet packages for vulnerabilities
+        run: dotnet list package --vulnerable --include-transitive 2>&1 | tee vuln-report.txt
+        continue-on-error: true
+
+      - name: Fail on critical vulnerabilities
+        run: |
+          if grep -qi "critical" vuln-report.txt; then
+            echo "::error::Critical NuGet vulnerabilities detected"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: vulnerability-report
+          path: vuln-report.txt
           retention-days: 7
 
   # ───────────────────────────────────────────────────────────────────────

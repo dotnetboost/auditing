@@ -192,6 +192,44 @@ costs nothing else, because its tests are in a collection of their own:
 dotnet test --filter "FullyQualifiedName!~SqlServer"
 ```
 
+## Coverage
+
+CI fails the build when **line coverage falls below 85%** (the `Coverage Gate` job). The number is
+ReportGenerator's merge of `UnitTests`, `ProviderTests`, `ApiTests` and `SurfaceTests` on both TFMs:
+the suites that need no Docker. Branch coverage is printed beside it and not gated.
+
+Measured 2026-12-12 when the gate was added: **91.2% line, 82.6% branch**.
+
+| Package | Line |
+|---|---|
+| `API` | 99% |
+| `EntityFrameworkCore` | 95.5% |
+| `Dapper` | 93.1% |
+| `Core` | 92.8% |
+| `MongoDb` | 62.5% |
+
+What the number leaves out, so it is not read as more than it is:
+
+- **`IntegrationTests` are not counted.** The MongoDB store's 62.5% is the part of it the
+  Docker-free suites reach. Its real coverage comes from the container suite, which the gate does
+  not see, and the PostgreSQL and SQL Server dialect paths are in the same position.
+- **`TestSupport` and generated code are excluded.** The doubles ship in no package and every suite
+  runs them, so counting them inflated the total by about two points. `obj/` holds the
+  `LoggerMessage` source-generator output.
+
+To reproduce locally:
+
+```bash
+for p in UnitTests ProviderTests ApiTests SurfaceTests; do
+  dotnet test tests/DotNetBoost.Auditing.$p -c Release --collect:"XPlat Code Coverage" --results-directory ./coverage-html
+done
+reportgenerator -reports:"./coverage-html/**/coverage.cobertura.xml" -targetdir:./coverage-html/report \
+  -reporttypes:TextSummary -assemblyfilters:-DotNetBoost.Auditing.TestSupport -filefilters:-**/obj/**
+```
+
+CI also runs **CodeQL** (the default security suite, C# only) and a NuGet vulnerability report in the
+`Code Quality & Security` job. Results appear under the repository's Security tab and as PR checks.
+
 ## Still not covered
 
 - **MySQL / MariaDB.** Neither store claims to support them; the Dapper store would need a fourth
