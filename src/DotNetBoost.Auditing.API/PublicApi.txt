@@ -162,6 +162,7 @@ namespace DotNetBoost.Auditing.API
     {
         public LoggingAuditObserver(Microsoft.Extensions.Logging.ILogger<DotNetBoost.Auditing.API.LoggingAuditObserver> logger);
         public void AtomicityLost(string correlationId, int entries);
+        public void IgnoredEntityWrittenByName(string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
         public void RecordedWithoutModelRules(string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
         public void WriteSuppressed(DotNetBoost.Auditing.Core.Models.AuditSuppression reason, string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
     }

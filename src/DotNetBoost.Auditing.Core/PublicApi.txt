@@ -120,6 +120,7 @@ namespace DotNetBoost.Auditing.Core.Interfaces
         public abstract void RecordedWithoutModelRules(string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
         public abstract void WriteSuppressed(DotNetBoost.Auditing.Core.Models.AuditSuppression reason, string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
         public virtual void AtomicityLost(string correlationId, int entries);
+        public virtual void IgnoredEntityWrittenByName(string entityName, string entityId, DotNetBoost.Auditing.Core.Models.AuditAction action);
     }
     public interface IAuditStore
     {

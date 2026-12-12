@@ -42,7 +42,7 @@ is the only thing that makes this readable in a real log:
 | Level | Reasons | Why |
 |---|---|---|
 | `Debug` | `RecordingDisabled`, `EntityIgnored`, `NotOptedIn`, `NothingChanged` | Configured intent. A high-churn ignored entity reports one on **every save** — at any higher level this is the noisiest thing in the application and the first thing an operator filters out, which would take the two that matter with it |
-| `Warning` | `EntityNotDeclared`, and a write recorded with no model rules | Nearly always a misconfiguration: the source says the entity is audited and the table disagrees |
+| `Warning` | `EntityNotDeclared`, a write recorded with no model rules, and a hand-written entry addressed by an ignored entity's name | Nearly always a misconfiguration: the source says the entity is audited and the table disagrees |
 
 `EntityNotDeclared` is deliberately its own reason rather than part of `NotOptedIn` — it means a
 missing declaration rather than a decision, and the two warrant different levels.
@@ -55,6 +55,15 @@ are no attributes to read, so it reports what it knows. This is the only failure
 that cannot be undone, and one line at `Build()` prevents it:
 `DeclareEntitiesFrom(typeof(Product).Assembly)`.
 
+**A hand-written entry addressed by an ignored entity's name** is reported twice: as
+`EntityIgnored`, like every ignored write, and through `IgnoredEntityWrittenByName`, which the
+logging observer writes at `Warning`. A write that names its type — `audit.For(product)` — is not
+singled out, because a repository that records every entity it saves and lets the ignore rules skip
+some is using them as intended. One addressed by name — `audit.For("Product", "42")` — usually means
+someone is keeping a record of what the capture skips, and the entry has been dropped; see
+[limitations.md](limitations.md#a-hand-written-entry-for-an-ignored-entity-is-dropped) for the two
+ways to keep it.
+
 One report is an **error**: **atomicity lost**. The EF Core interceptor wrote deferred `Created`
 entries outside the transaction of the change they describe, because another `SaveChanges`
 interceptor committed it first (see
@@ -63,8 +72,8 @@ the save's correlation id, which those entries carry. Under `OnLostAtomicity(Los
 the save fails instead and nothing is reported.
 
 For anything other than logging — a counter of your own, a health check, an alert — implement
-`IAuditObserver` and register it with `.UseObserver<T>()`. Three methods — `AtomicityLost` has a
-default that does nothing, so an observer written before it existed still compiles — and the interface says what
+`IAuditObserver` and register it with `.UseObserver<T>()`. Four methods — `AtomicityLost` and
+`IgnoredEntityWrittenByName` have defaults that do nothing, so an observer written before they existed still compiles — and the interface says what
 an implementation may not do: **throw, or block.** Both are called on the recording path,
 synchronously, including from inside an EF Core `SaveChanges`, so an exception there fails the
 business write that was being audited.

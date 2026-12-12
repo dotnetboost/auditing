@@ -67,6 +67,21 @@ public class LoggingObserverTests
     }
 
     [Fact]
+    public void A_write_by_an_ignored_entitys_name_is_a_warning_that_names_the_way_out()
+    {
+        var (observer, log) = Build();
+
+        observer.IgnoredEntityWrittenByName("Product", "42", AuditAction.Created);
+
+        // Warning, unlike EntityIgnored: an entry written by hand and then dropped is nearly always
+        // someone trying to keep a record of what the capture skips.
+        var line = Assert.Single(log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("another name", line.Message, StringComparison.Ordinal);
+        Assert.Contains("EntityType", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_reason_this_package_has_not_been_taught_is_logged_rather_than_dropped()
     {
         var (observer, log) = Build();

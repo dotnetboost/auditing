@@ -204,6 +204,62 @@ public class RegistrationTests
     }
 
     [Fact]
+    public async Task A_write_by_an_ignored_entitys_name_is_singled_out_and_one_by_the_entity_is_not()
+    {
+        var (scope, audit, store, observer) = Ignoring(b => b.IgnoreEntity<Product>());
+        using var lifetime = scope;
+
+        // The repository case: record every entity saved and let the ignore rules skip some. That
+        // is what IgnoreEntity is for, so it is reported as ignored and nothing more.
+        await audit.For(new Product { Id = 1 }).DeletedAsync();
+        Assert.Empty(observer.IgnoredByName);
+
+        // The hand-written case: almost always someone keeping a record of what the capture skips.
+        Assert.Null(await audit.For("Product", "2").CreatedAsync());
+
+        Assert.Empty(store.Entries);
+        Assert.Equal([("Product", "2", AuditAction.Created)], observer.IgnoredByName);
+
+        // Still one EntityIgnored per write, so a counter or an existing observer sees no change.
+        Assert.Equal([AuditSuppression.EntityIgnored, AuditSuppression.EntityIgnored], observer.Reasons);
+    }
+
+    [Fact]
+    public async Task A_write_by_a_declared_AuditIgnore_classs_name_is_singled_out_too()
+    {
+        var (scope, audit, _, observer) = Ignoring(b => b.DeclareEntity<Heartbeat>());
+        using var lifetime = scope;
+
+        await audit.For(new Heartbeat { Id = 1 }).CreatedAsync();
+        await audit.For("Heartbeat", "2").DeletedAsync();
+
+        Assert.Equal([("Heartbeat", "2", AuditAction.Deleted)], observer.IgnoredByName);
+    }
+
+    [Fact]
+    public async Task A_hand_written_entry_for_an_ignored_entity_is_kept_under_a_type_that_is_not_ignored()
+    {
+        var (scope, audit, store, observer) = Ignoring(b => b.IgnoreEntity<Product>());
+        using var lifetime = scope;
+
+        // The documented way out: the ignore rule matches by type when one is given, and the entry
+        // keeps the name it was addressed by.
+        var entry = await audit.RecordAsync(new AuditWrite
+        {
+            EntityName = "Product",
+            EntityId   = "3",
+            EntityType = typeof(Invoice),
+            Action     = AuditAction.Updated,
+            Changes    = [new AuditChange(nameof(Invoice.Total), 1m, 2m)]
+        });
+
+        Assert.NotNull(entry);
+        Assert.Equal("Product", Assert.Single(store.Entries).EntityName);
+        Assert.Empty(observer.Suppressed);
+        Assert.Empty(observer.IgnoredByName);
+    }
+
+    [Fact]
     public async Task IgnoreEntity_matches_a_declared_class_level_AuditIgnore()
     {
         var (attributeScope, byAttribute, _, attributeObserver) = Ignoring(b => b.DeclareEntity<Heartbeat>());

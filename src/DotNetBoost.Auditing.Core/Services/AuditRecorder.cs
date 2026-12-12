@@ -144,12 +144,12 @@ internal sealed class AuditRecorder(
         // application said plainly not to. By type when there is one, so a subclass is caught; by
         // name otherwise, which Build() has made unambiguous.
         if (write.EntityType is { } written ? _options.IsIgnored(written) : _options.IsIgnored(entityName))
-            return Suppressed(AuditSuppression.EntityIgnored, entityName, entityId, write.Action);
+            return Ignored(write, entityName, entityId);
 
         if (plan is not null)
         {
             if (plan.Ignored)
-                return Suppressed(AuditSuppression.EntityIgnored, entityName, entityId, write.Action);
+                return Ignored(write, entityName, entityId);
 
             if (_options.RequireOptIn && !plan.OptedIn)
                 return Suppressed(AuditSuppression.NotOptedIn, entityName, entityId, write.Action);
@@ -245,6 +245,19 @@ internal sealed class AuditRecorder(
     {
         ReportSuppressed(reason, entityName, entityId, action);
         return null;
+    }
+
+    /// <summary>
+    /// Suppresses a write to an ignored entity, and singles out one addressed by name — see
+    /// <see cref="IAuditObserver.IgnoredEntityWrittenByName"/>. The EF Core capture always sets
+    /// <see cref="AuditWrite.EntityType"/>, so only a write made by hand can reach the second report.
+    /// </summary>
+    private AuditEntry? Ignored(AuditWrite write, string entityName, string entityId)
+    {
+        if (write.EntityType is null)
+            _observer.IgnoredEntityWrittenByName(entityName, entityId, write.Action);
+
+        return Suppressed(AuditSuppression.EntityIgnored, entityName, entityId, write.Action);
     }
 
     /// <summary>
