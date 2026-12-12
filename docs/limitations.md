@@ -185,6 +185,9 @@ the ways out in the message: a surrogate key, `[AuditIgnore]` — or `.IgnoreEnt
 registration for a type you cannot annotate — or recording by hand with `audit.For(name, id)` and a
 key you compose yourself.
 
+Those are alternatives, not a pair: an entity you ignore **and** record by hand under its own name
+records nothing — see the next section.
+
 An excluded entity's key is never read, so excluding it is enough: DotNetBoost.MultiLingual's own
 `Translation` row is keyed on four columns, and `.IgnoreEntity<Translation>()` is what lets the
 interceptor run in a context that saves one. Its skip is reported to the observer with an empty
@@ -192,6 +195,38 @@ interceptor run in a context that saves one. Its skip is reported to the observe
 
 `DotNetBoost.Media` and `DotNetBoost.MultiLingual` refuse composite keys for the same reason, so an
 entity that cannot be audited cannot be given media or translations either.
+
+## A hand-written entry for an ignored entity is dropped
+
+The ignore rules — `[AuditIgnore]` on a class, `.IgnoreEntity<T>()` — apply to every write, not only
+to the capture's. A write addressed by name is matched against the ignored types' names, so
+`.IgnoreEntity<Setting>()` followed by `audit.For("Setting", id).UpdatedAsync(…)` is suppressed as
+`EntityIgnored`. Nothing is recorded, and the call returns `null`.
+
+Since 1.0.0-preview.4 the observer is told, through `IgnoredEntityWrittenByName`, and the logging
+observer writes a `Warning` — but only if an observer is registered (`.UseLoggingObserver()`).
+Without one, nothing tells you.
+
+To keep a record by hand of something the capture ignores — one entry per logical change instead of
+one per row, say — do either:
+
+- file it under **another name**: `audit.For("SettingChange", id)`;
+- or give the write an `AuditWrite.EntityType` that is **not** ignored. The match is by type when
+  one is given, and the entry keeps the name it was addressed by:
+
+```csharp
+await audit.RecordAsync(new AuditWrite
+{
+    EntityName = "Setting",
+    EntityId   = id,
+    EntityType = typeof(SettingChange),   // not ignored; its [AuditRedact] rules apply
+    Action     = AuditAction.Updated,
+    Changes    = changes
+}, ct);
+```
+
+Letting a hand-written entry through an ignore would make the rule mean "ignored, except by the
+back door", so it is not done.
 
 ## An explicit entry is durable when you save
 

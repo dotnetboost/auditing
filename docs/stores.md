@@ -59,6 +59,10 @@ await audit.For("Product", "42").UpdatedAsync(
 ], ct);
 ```
 
+An entity you have ignored with `[AuditIgnore]` or `.IgnoreEntity<T>()` stays ignored when you
+address it by name: the write is dropped and reported. See
+[limitations.md](limitations.md#a-hand-written-entry-for-an-ignored-entity-is-dropped).
+
 **The comparison does not have to be.** `AuditDiff` is Core's stand-in for the change tracker: it
 reports what moved between two instances, so the one part of the explicit path that is easy to get
 wrong by hand is read off the type instead.

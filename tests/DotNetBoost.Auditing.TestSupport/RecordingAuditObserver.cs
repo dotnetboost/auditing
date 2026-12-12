@@ -37,4 +37,11 @@ public sealed class RecordingAuditObserver : IAuditObserver
 
     /// <inheritdoc/>
     public void AtomicityLost(string correlationId, int entries) => LostAtomicity.Add((correlationId, entries));
+
+    /// <summary>Every write addressed by an ignored entity's name, in order.</summary>
+    public List<(string EntityName, string EntityId, AuditAction Action)> IgnoredByName { get; } = [];
+
+    /// <inheritdoc/>
+    public void IgnoredEntityWrittenByName(string entityName, string entityId, AuditAction action) =>
+        IgnoredByName.Add((entityName, entityId, action));
 }

@@ -82,6 +82,17 @@ public sealed partial class LoggingAuditObserver(ILogger<LoggingAuditObserver> l
     public void AtomicityLost(string correlationId, int entries) =>
         LogAtomicityLost(_logger, entries, correlationId);
 
+    /// <inheritdoc/>
+    public void IgnoredEntityWrittenByName(string entityName, string entityId, AuditAction action) =>
+        LogIgnoredEntityWrittenByName(_logger, action, entityName, entityId);
+
+    [LoggerMessage(EventId = 7108, Level = LogLevel.Warning,
+        Message = "Not recording a {Action} of '{EntityName}' ({EntityId}) written by hand: '{EntityName}' is an " +
+                  "ignored entity, and a write addressed by its name is ignored like a captured one. To keep a " +
+                  "record of it, file the entry under another name, or give the write an AuditWrite.EntityType " +
+                  "that is not ignored; see docs/limitations.md.")]
+    private static partial void LogIgnoredEntityWrittenByName(ILogger logger, AuditAction action, string entityName, string entityId);
+
     [LoggerMessage(EventId = 7107, Level = LogLevel.Error,
         Message = "Wrote {Entries} Created entries outside the transaction of the change they describe " +
                   "(correlation {CorrelationId}): another SaveChanges interceptor committed it first. Open the " +

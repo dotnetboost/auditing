@@ -81,6 +81,33 @@ public interface IAuditObserver
     void AtomicityLost(string correlationId, int entries)
     {
     }
+
+    /// <summary>
+    /// A write <b>addressed by name</b> — <c>audit.For(name, id)</c>, no
+    /// <see cref="Models.AuditWrite.EntityType"/> — was not recorded because that name is an
+    /// ignored entity's: <c>IgnoreEntity&lt;T&gt;()</c>, or <c>[AuditIgnore]</c> on a declared type.
+    /// </summary>
+    /// <param name="entityName">The name the write was addressed by.</param>
+    /// <param name="entityId">The entity's stored key.</param>
+    /// <param name="action">What would have been recorded.</param>
+    /// <remarks>
+    /// Raised in addition to <see cref="WriteSuppressed"/> with
+    /// <see cref="Models.AuditSuppression.EntityIgnored"/>, which every ignored write reports. This
+    /// one singles out the case that is almost always a mistake: the capture skipping an ignored
+    /// type is the point of ignoring it, but an entry the application wrote by hand being skipped
+    /// usually means it meant to keep a record of what the capture skips. To do that, file the entry
+    /// under another name, or give it an <see cref="Models.AuditWrite.EntityType"/> that is not
+    /// ignored — the ignore rule matches by type when one is given, and the entry keeps its name.
+    /// <para>
+    /// Not raised for a write that names its type (<c>audit.For(entity)</c>): a repository that
+    /// records every entity it saves and relies on the ignore rules to skip some is using them as
+    /// intended. A default implementation that does nothing, so an observer written before this
+    /// member existed still compiles.
+    /// </para>
+    /// </remarks>
+    void IgnoredEntityWrittenByName(string entityName, string entityId, AuditAction action)
+    {
+    }
 }
 
 /// <summary>
