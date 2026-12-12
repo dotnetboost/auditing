@@ -136,6 +136,11 @@ one insert writes a complete entry. See [stores.md](stores.md).
 | `MapPrune` | **`false`** | `POST {prefix}/prune`. Most applications should schedule `PruneAsync` instead |
 | `MapDiscovery` | `true` | `GET {prefix}/entities` and `GET {prefix}/entities/{entityName}`. Neither returns anything recorded |
 | `DestructivePolicy` | `null` | An **additional** policy for the destructive endpoints, required on top of `Policy` rather than instead of it — so a destructive endpoint can never be easier to reach than the reads |
+| `Container` | `null` (the application's container) | The container a second trail is registered in, read at map time for the discovery routes. Requires `RequestServices`, or mapping throws |
+| `RequestServices` | `null` (`HttpContext.RequestServices`) | Where each request's `IAuditManager` and `AuditingOptions` come from — typically a scope of `Container`. Every route follows it, the destructive ones included. See [rest-api.md](rest-api.md#a-second-trail-over-http) |
+
+Under any prefix other than `/api/audit`, the discovery routes' endpoint names carry a scope taken
+from the prefix, so the endpoints can be mapped more than once.
 
 Every parameter, response shape and status code is in [rest-api.md](rest-api.md).
 

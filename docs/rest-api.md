@@ -65,6 +65,42 @@ impossible to configure a destructive endpoint that is easier to reach than the 
 destructive role the read policy as well; if the two must be genuinely disjoint, map the endpoints
 twice under different prefixes.
 
+## Mapping more than once
+
+Endpoint names are unique across an application, so a mapping under any prefix other than
+`/api/audit` names its discovery routes with a scope taken from the prefix: under `/admin/audit`
+they are `AdminAuditListAuditEntities` and `AdminAuditDescribeAuditEntity`; under the default they
+keep `ListAuditEntities` and `DescribeAuditEntity`. Before 1.0.0-preview.4 every mapping used the
+default names, so a second mapping failed on the first request with *Duplicate endpoint name*.
+
+## A second trail over HTTP
+
+An application can run a second copy of this library: one bound to its main `DbContext` in the
+main container, another bound to a second context in an `IServiceCollection` it builds itself.
+Name that container, and say where a request's scope of it comes from:
+
+```csharp
+endpoints.MapAuditEndpoints("/api/admin/audit", o =>
+    {
+        o.RequireAuthorization = false;          // the group's own policy, added below
+        o.Container            = second.Root;
+        o.RequestServices      = http => http.RequestServices.GetRequiredService<SecondScope>().Services;
+    })
+    .RequireAuthorization("admin.audit");
+```
+
+- `Container` is read once, at map time, for the discovery routes: `GET {prefix}/entities` lists
+  the entities declared in **that** container.
+- `RequestServices` is where every route resolves `IAuditManager` and `AuditingOptions` per request
+  — reads, discovery, and erasure and prune when they are mapped, so a second trail is erased and
+  pruned on its own store only. Return a scope of the container you create per request, and dispose
+  of it with the request (`HttpResponse.RegisterForDispose`).
+- `Container` without `RequestServices` throws when the endpoints are mapped: the discovery routes
+  would list one container's entities while the reads query another's store. `RequestServices`
+  without `Container` is allowed, for an application that resolves the same trail through a scope
+  of its own; the discovery routes then read the main container.
+- Response shapes, the problem filter and the cursor rules are the same under every prefix.
+
 ## Reading a page
 
 ```
