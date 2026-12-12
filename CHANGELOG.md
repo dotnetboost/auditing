@@ -3,6 +3,42 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Serves a second trail over HTTP, and says so when a hand-written entry for an ignored entity is
+dropped. Every call that compiles against preview.3 compiles against this release.
+
+### Added
+- **`AuditEndpointOptions.Container` and `AuditEndpointOptions.RequestServices`**, for a second copy
+  of the library — another `DbContext`, in a container the application builds itself. Every route
+  resolves `IAuditManager` and `AuditingOptions` from `RequestServices(httpContext)` (default:
+  `HttpContext.RequestServices`), the destructive routes included, and the discovery routes list
+  the entities declared in `Container` (default: the application's container). Setting `Container`
+  without `RequestServices` throws when the endpoints are mapped. Before, every route served the
+  main container's trail whatever prefix it was mapped under. See `docs/rest-api.md`,
+  *A second trail over HTTP*.
+- **`IAuditObserver.IgnoredEntityWrittenByName`** (a default member, so existing observers still
+  compile), raised when a write addressed by name — `audit.For(name, id)`, no `EntityType` — is
+  dropped because the name is an ignored entity's. The `LoggingAuditObserver` logs it at `Warning`
+  (event 7108). It is raised in addition to `WriteSuppressed(EntityIgnored, …)`, which is
+  unchanged, and not for a write that names its type.
+
+### Changed
+- **Under a prefix other than `/api/audit`, the discovery routes' endpoint names carry a scope
+  taken from the prefix** — `AdminAuditListAuditEntities` under `/admin/audit`. The default prefix
+  keeps `ListAuditEntities` and `DescribeAuditEntity`. An application that maps once under its own
+  prefix and generates links by those names must use the new ones.
+
+### Fixed
+- **The endpoints can be mapped more than once.** Every mapping named its discovery routes the same,
+  so a second one — which `DestructivePolicy`'s own documentation recommends for disjoint policies —
+  failed on the first request with *Duplicate endpoint name*.
+
+### Documentation
+- `docs/limitations.md` no longer reads as if `.IgnoreEntity<T>()` and recording by hand under the
+  same name could be combined: such an entry is dropped. A new section names the two ways to keep
+  it — another name, or an `AuditWrite.EntityType` that is not ignored.
+
 ## [1.0.0-preview.3] — 2026-11-14
 
 Makes the EF Core capture safe beside another library's `SaveChanges` interceptor — such as
