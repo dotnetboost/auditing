@@ -5,8 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0-preview.4] — 2026-12-17
+
 Serves a second trail over HTTP, and says so when a hand-written entry for an ignored entity is
-dropped. Every call that compiles against preview.3 compiles against this release.
+dropped. Every call that compiles against preview.3 compiles against this release. 554 tests on
+net8.0 and net10.0 needing nothing installed, plus 280 integration tests against PostgreSQL, SQL
+Server and MongoDB in containers.
 
 ### Added
 - **`AuditEndpointOptions.Container` and `AuditEndpointOptions.RequestServices`**, for a second copy
